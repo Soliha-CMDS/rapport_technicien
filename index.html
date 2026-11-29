@@ -1654,6 +1654,9 @@ const PICTOS=[['x_vmc','Absence de VMC'],['x_extr','Absence d’extraction dans 
 const pictoOk=v=>!v.type||['dec','pdl','deg'].includes(v.type);
 // Case renseignée (liste non vide, texte non blanc) ; ici pour servir aussi aux auto-tests de data.js.
 const filled=x=>Array.isArray(x)?x.length>0:x!==undefined&&x!==null&&String(x).trim()!=='';
+// Case « sans valeur » : vide, ou seulement un tiret ou « Néant » (saisi à la main ou repris du tableau de suivi d'une commune).
+const rien=x=>!filled(String(x??'').replace(/^\s*(n[ée]ant|[-–—\s]+)\s*$/i,''));
+console.assert(rien('')&&rien(' - ')&&rien('—')&&rien('Néant')&&rien('neant')&&!rien('Agence - Nord')&&!rien('0'),'ASSERT FAIL rien');
 // [clé, libellé, type, options, aide, condition d'affichage]
 const ADMIN=[
  ['h','Demande'],
@@ -2130,7 +2133,7 @@ function pdlLigne(txt,entete=THO_ENTETE){
   // La ligne copiée peut commencer en colonne A (vide) ou B : on réaligne sur le n° de dossier, sinon sur l'année suivie du n°.
   for(const[h,re]of[['n° dossier',/^\d{4}-PL-\d+/i],['annee',/^(19|20)\d\d$/]]){const jH=H.findIndex(x=>nrmH(x)===h),jR=r.findIndex((x,j)=>re.test(x.trim())&&(h!=='annee'||(r[j+1]||'').trim()));
     if(jH>=0&&jR>=0){r=jR>=jH?r.slice(jR-jH):[...Array(jH-jR).fill(''),...r];break}}
-  const g={};H.forEach((h,j)=>{const k=nrmH(h);if(!(k in g))g[k]=(r[j]||'').replace(/\s+/g,' ').trim()});
+  const g={};H.forEach((h,j)=>{const k=nrmH(h);if(!(k in g)){const c=(r[j]||'').replace(/\s+/g,' ').trim();g[k]=/^[-–—]+$/.test(c)?'':c}});
   const f={},set=(k,x)=>{if(x)f[k]=x},G=(...c)=>c.map(k=>g[k]).find(Boolean)||'',tel=(p,x)=>set(p+(/^(\+33 ?|0)[67]/.test(x)?'TelP':'TelF'),x),num=x=>(x||'').replace(',','.').match(/\d+(\.\d+)?/)?.[0];
   set('refDos',g['n° dossier']);set('soliact',g['soliact']);
   for(const[k,c]of[['dateDepot','date depot'],['dateDepot','date recepisse'],['dateDem','date reception mail a soliha'],['dateDem','date envoi demande rdv soliha'],['dateVis','date visite'],['dateRap','rapport visite'],['cvDateVis','date contre-visite'],['cvDateRap','date rapport contre-visite']])if(!f[k])set(k,isoD(g[c]||''));
@@ -2198,6 +2201,10 @@ function pdlMail(v){const f=v.f,sme=f.commune==='Saint-Maixent-l’École',cv=f.
   return {a:f.pMail||f.mMail||'',sujet:['Rapport permis de louer',f.refDos,adr].filter(Boolean).join(' – '),
     corps:`Bonjour${qui},\n\nVous trouverez en pièce jointe le rapport permis de louer ${sme?'pour la visite ':''}concernant le logement situé au ${adr}.\n\nJe vous demanderai de bien vouloir compléter la case « Propriétaire ou son représentant » et signer dans la case « ${cas} » avant de le retourner par mail à la commune à ${PDL_RETOUR[f.commune]||''}.\n`}}
 // Nom du PDF : « Rapport » + référence du dossier (à défaut le n° SoliTech).
+// Cadre « Bailleur ou mandataire » du PDF permis de louer : le mandataire, sinon le propriétaire ; « - » ou « Néant » comptent comme vides.
+const bailleurTxt=f=>{const j=(...a)=>a.filter(x=>!rien(x)).join(' ');return [f.mAg,j(f.mNom,f.mPrenom)].filter(x=>!rien(x)).join(' - ')||[f.pSoc,j(f.pNom,f.pPrenom)].filter(x=>!rien(x)).join(' - ')};
+console.assert(bailleurTxt({mAg:'-',pNom:'ESSAI',pPrenom:'Paul'})==='ESSAI Paul'&&bailleurTxt({mAg:'Néant',mNom:'-',pSoc:'SCI Test'})==='SCI Test'
+  &&bailleurTxt({mAg:'Agence Test',mNom:'DUPONT',mPrenom:'Marie',pNom:'ESSAI'})==='Agence Test - DUPONT Marie','ASSERT FAIL bailleurTxt : un tiret masquait le propriétaire');
 const pdlFichier=v=>`Rapport ${v.f.refDos||v.num||'permis de louer'}`.replace(/[\/\\:*?"<>|\n\r\t]+/g,'-').replace(/\s+/g,' ').trim()+'.pdf';
 (()=>{const b={commune:'Thouars',typeVis:'Visite de contrôle',pCiv:'Monsieur',pNom:'DURAND',pMail:'p@x.fr',mMail:'m@x.fr',adresse:'5 rue A',cp:'79100',ville:'Thouars',refDos:'2026-PL-1'},T=pdlMail({f:b}),S=pdlMail({f:{...b,commune:'Saint-Maixent-l’École',pCiv:'Madame'}}),C=pdlMail({f:{...b,typeVis:'Contre-visite',pMail:''}}),N=pdlMail({f:{...b,pCiv:''}});
   console.assert(T.corps.startsWith('Bonjour Monsieur DURAND,\n')&&T.corps.includes('« Propriétaire ou son représentant »')&&T.corps.includes('permis de louer concernant le logement situé au 5 rue A, 79100 Thouars.')&&T.corps.includes('« visite de contrôle » avant de le retourner par mail à la commune à permisdelouer@thouars-communaute.fr.')&&T.a==='p@x.fr'
@@ -2247,7 +2254,7 @@ const ADM=v=>isDeg(v)?ADMIN_DEG:isPdl(v)?ADMIN_PDL:ADMIN;
 
 // Cases obligatoires avant le PDF (informations administratives et rubrique 1), choisies par l'utilisateur le 14/11/2026.
 // Règle : [clés, condition] ; plusieurs clés = au moins une des cases remplie. Sans condition, la règle s'applique toujours.
-const coll=v=>(v.f.lType||[]).includes('Collectif'),cvOn=v=>v.f.typeVis==='Contre-visite',agence=v=>filled(v.f.mAg);
+const coll=v=>(v.f.lType||[]).includes('Collectif'),cvOn=v=>v.f.typeVis==='Contre-visite',agence=v=>!rien(v.f.mAg);
 const OB=(...k)=>k.map(x=>[[x]]);
 const OBLIG_DEC=[...OB('dem','dateDem','dateVis','heureVis','typeVis'),[['alloc'],v=>v.f.dem==='CAF'],
   ...OB('civ','nom','prenom','loyer','aide','adresse','cp','ville','telPort','mail','dateEntree','bailType','pCiv','pNom','pPrenom','pAdr','pCp','pVille','pTel','pMail','mrCiv','mrVille','mrAdr','mrCp','mrMail',
@@ -5419,7 +5426,7 @@ queueMicrotask(()=>{const v={f:{pNom:'',dateVis:''},sui:suiMigre({et:6,docs:{dp:
 
 
 // Version : date de construction, écrite par build.py.
-const APP_VER='2026.11.29-1937';
+const APP_VER='2026.11.29-1959';
 const IC={
  admin:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.8 16c.6-1.6 1.8-2.4 3.2-2.4s2.6.8 3.2 2.4M14 10h4M14 13.5h3"/>',
  logement:'<path d="M3 11l9-7 9 7"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-5h4v5"/>',
@@ -7520,7 +7527,7 @@ async function exportPdf(v,envoi){
         rt([['Si non, quels sont les travaux non effectués qui doivent être réalisés ? '],[f.cvLeve==='Oui'?'':f.cvReste,1]]),...ph8]],[CW]);
   }
   y+=4;need(56);
-  row([LB('Bailleur ou mandataire (nom de l’agence et nom - prénom du référent)'),[tx([f.mAg,[f.mNom,f.mPrenom].filter(Boolean).join(' ')].filter(Boolean).join(' - ')||[f.pSoc,[f.pNom,f.pPrenom].filter(Boolean).join(' ')].filter(Boolean).join(' - '),{b:1})]],[70,116]);
+  row([LB('Bailleur ou mandataire (nom de l’agence et nom - prénom du référent)'),[tx(bailleurTxt(f),{b:1})]],[70,116]);
   y+=3;
   // Une ligne de signatures par visite : enquêteur et propriétaire (ou son représentant).
   const sig=(sg,nom,d)=>[...(sg?[img(sg.src,100,100*sg.r,{maxW:50,maxH:24})]:[gap(24)]),tx(`${nom||''}${d?' - le '+frDate(d):''}`,{al:'center',sz:8,c:MUT})];
