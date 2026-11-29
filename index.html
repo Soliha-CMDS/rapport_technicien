@@ -450,6 +450,21 @@ label.chip.erb{border-radius:10px;width:100%;align-items:flex-start}
 .mini .pills{margin:0}
 @media (max-width:600px){.plancarte{flex-direction:column;align-items:flex-start}.plancarte>img{width:56px;height:56px}}
 
+/* Case Commentaires d'un désordre (décence, permis de louer) */
+.cms{display:grid;gap:10px}
+.cmc{display:grid;gap:6px;border:1px solid var(--line);border-radius:8px;padding:8px}
+.cmc .tools{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.cmc textarea{min-height:64px}
+.cmc .lab{font-size:.85rem;font-weight:700;color:var(--muted)}
+.cmph{display:flex;flex-wrap:wrap;gap:8px}
+.cmp{position:relative;width:104px;min-height:44px;border:2px solid var(--line);border-radius:8px;padding:4px;cursor:pointer;font-size:.85rem;text-align:center}
+.cmp.sel{border-color:var(--accent)}
+.cmp input{position:absolute;top:8px;left:8px;width:24px;height:24px;margin:0}
+.cmp img{width:100%;height:72px;object-fit:cover;border-radius:4px;display:block}
+.cmp img.pic{object-fit:contain;background:#fff}
+.cmp small{display:block;color:var(--muted)}
+.cms>.btn{justify-self:start}
+
 </style>
 
 <div class="wrap">
@@ -2598,6 +2613,19 @@ const DF_O={
 // Rang du sous-constat relié au commentaire i de la pathologie d, ou -1.
 const dfO=(d,i)=>{const c=d.df?.[i]?.[0],m=c&&(DF_O[d.id]||[]).find(([a])=>c.startsWith(a));return m?(d.o||[]).findIndex(o=>o.startsWith(m[1])):-1};
 // Sous-constat coché sans aucun commentaire rédigé (désordre ou photo) : bloque le pré-remplissage des travaux.
+// Commentaires d'un désordre (décence, permis de louer) : le texte est porté par ses photos (p.com) ; des photos au même texte forment un seul commentaire.
+// Un commentaire sans photo est une ligne de s.note (k = rang de la ligne). Ordre : commentaires avec photos (ordre de la 1re photo), puis sans photo.
+function cmListe(s){const G=[],m=new Map();(s.ph||[]).forEach((p,i)=>{const t=String(p.com||'').trim();if(!t)return;if(!m.has(t)){m.set(t,{t:p.com,ph:[]});G.push(m.get(t))}m.get(t).ph.push(i)});
+  String(s.note||'').split('\n').forEach((t,k)=>{if(t.trim())G.push({t,ph:[],k})});return G}
+// La photo i quitte son commentaire ; s'il n'a plus aucune photo, son texte devient un commentaire sans photo (rien n'est perdu).
+function cmLibere(s,i){const t=String(s.ph[i].com||'').trim();s.ph[i].com='';if(t&&!s.ph.some(p=>String(p.com||'').trim()===t))s.note=[String(s.note||'').replace(/\s+$/,''),t].filter(x=>x.trim()).join('\n')}
+// « Photo 2 », « Photos 3 et 4 », « Photos 1, 2 et 5 ».
+const phNumTxt=a=>{a=[...a].sort((x,y)=>x-y);return a.length>1?'Photos '+a.slice(0,-1).join(', ')+' et '+a[a.length-1]:'Photo '+a[0]};
+(()=>{const s={note:'Moisissures.\n\nOdeur.',ph:[{com:'Grilles absentes.'},{com:''},{com:'Grilles absentes. '},{com:'Cuisine.'}]},G=cmListe(s);
+  console.assert(G.length===4&&G[0].ph.join()==='0,2'&&G[1].ph.join()==='3'&&G[2].k===0&&G[3].k===2&&G[3].t==='Odeur.','ASSERT FAIL cmListe');
+  cmLibere(s,0);console.assert(s.ph[0].com===''&&s.note==='Moisissures.\n\nOdeur.','ASSERT FAIL cmLibere : texte encore porté par une autre photo');
+  cmLibere(s,3);console.assert(s.note==='Moisissures.\n\nOdeur.\nCuisine.'&&cmListe(s).length===4,'ASSERT FAIL cmLibere : dernier rattachement, le texte passe sans photo');
+  console.assert(phNumTxt([4,3])==='Photos 3 et 4'&&phNumTxt([5,1,2])==='Photos 1, 2 et 5'&&phNumTxt([2])==='Photo 2','ASSERT FAIL phNumTxt')})();
 const comManq=(d,s)=>!!(s?.on&&s.o?.length&&!String(s.note||'').trim()&&!(s.ph||[]).some(p=>String(p.com||'').trim()));
 function travaux(v){
   const L={};Object.keys(TH).forEach(k=>L[k]=[]);
@@ -5391,7 +5419,7 @@ queueMicrotask(()=>{const v={f:{pNom:'',dateVis:''},sui:suiMigre({et:6,docs:{dp:
 
 
 // Version : date de construction, écrite par build.py.
-const APP_VER='2026.11.23-1611';
+const APP_VER='2026.11.29-1937';
 const IC={
  admin:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.8 16c.6-1.6 1.8-2.4 3.2-2.4s2.6.8 3.2 2.4M14 10h4M14 13.5h3"/>',
  logement:'<path d="M3 11l9-7 9 7"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-5h4v5"/>',
@@ -5671,21 +5699,41 @@ function itemHtml(d,nums){
     ${d.hint?`<div class="hint">${esc(d.hint)}</div>`:''}${norm}
     ${d.ty&&d.tl!==MEL&&!d.tf?grp('t',d.tl,d.ty):''}
     ${d.o?grp('o',d.ol||'Constat',d.o):''}
-    <div class="hint warn" id="cm_${d.id}" ${comManq(d,s)?'':'hidden'}>Sous-constat coché : rédigez un commentaire (ci-dessous ou sur une photo).</div>
+    <div class="hint warn" id="cm_${d.id}" ${comManq(d,s)?'':'hidden'}>Sous-constat coché : rédigez un commentaire ci-dessous.</div>
     ${d.ty&&d.tl===MEL?grp('t',d.tl,d.ty):''}
     ${d.d?`<label class="dgl"><input type="checkbox" data-it="${d.id}" data-k="d" ${s.d?'checked':''}>Danger</label>`:''}
     ${d.dm?dmHtml(d,s):''}
-    ${d.dm||!s.ph.length||s.note.trim()?`<div class="field"><span>${d.dm?'Précisions (3)':'Commentaire'}</span>
+    ${d.dm?`<div class="field"><span>Précisions (3)</span>
      ${dfSel(d)}
-     <textarea id="note_${d.id}" data-it="${d.id}" data-k="note" aria-label="Commentaire" placeholder="Ex. : prise arrachée de son support">${esc(s.note)}</textarea>
-     ${d.dm?'':'<span class="muted" style="font-size:.85rem">Dès qu’une photo est ajoutée, ce commentaire devient celui de la photo 1.</span>'}</div>`:''}
+     <textarea id="note_${d.id}" data-it="${d.id}" data-k="note" aria-label="Précisions" placeholder="Ex. : prise arrachée de son support">${esc(s.note)}</textarea></div>`:cmHtml(d,s,nums)}
     ${phBlock(d.id,s,nums,phReq(d,s)&&!s.ph.length,d)}
     ${linked.length?`<div class="dfs"><span class="muted" style="font-size:.85rem">Correctifs liés (repris dans les travaux préconisés) :</span>${linked.map(i=>`<div class="df"><span>${esc(d.df[i][0])}</span><button type="button" data-act="deldf" data-it="${d.id}" data-i="${i}" aria-label="Retirer ce correctif">${svg('x')}</button></div>`).join('')}</div>`:''}
    </div>`:''}
   </div>`;
 }
-// Liste des commentaires pré-rédigés : vers le commentaire du désordre, ou vers celui de la photo i.
-const dfSel=(d,i)=>d.df?`<select data-it="${d.id}" data-k="df" ${i!=null?`data-i="${i}"`:''} aria-label="Insérer un commentaire pré-rédigé"><option value="">+ Insérer un commentaire pré-rédigé…</option>${d.df.map((x,k)=>`<option value="${k}">${esc(x[0])}</option>`).join('')}<option value="autre">Autre (rédiger)</option></select>`:'';
+// Liste des commentaires pré-rédigés : vers le commentaire du désordre, ou vers le commentaire c de la case Commentaires.
+const dfSel=(d,c)=>d.df?`<select data-it="${d.id}" data-k="df" ${c!=null?`data-c="${c}"`:''} aria-label="Insérer un commentaire pré-rédigé"><option value="">+ Insérer un commentaire pré-rédigé…</option>${d.df.map((x,k)=>`<option value="${k}">${esc(x[0])}</option>`).join('')}<option value="autre">Autre (rédiger)</option></select>`:'';
+// Case Commentaires d'un désordre : un commentaire par case, rattaché à des photos de ce désordre (cmListe).
+// Repère c : « p0.2 » (photos 0 et 2), « n3 » (ligne 3 de s.note, sans photo), « x » (case vide ajoutée, photos en attente dans cmVide).
+const cmVide=new Map();
+function cmHtml(d,s,nums){const G=cmListe(s),P=cmVide.get(d.id);if(P||!G.length)G.push({t:'',ph:P||[],x:1});
+  const N=a=>phNumTxt(a.map(i=>nums[d.id+':'+i])),orph=s.ph.map((_,i)=>i).filter(i=>!G.some(c=>c.ph.includes(i)));
+  return `<div class="grp cms"><span>Commentaires</span>${G.map((c,j)=>{const ref=c.x?'x':c.ph.length?'p'+c.ph.join('.'):'n'+c.k;
+    return `<div class="cmc"><div class="tools"><b>Commentaire ${j+1}</b>${c.x?'':`<button type="button" data-act="cmdel" data-it="${d.id}" data-c="${ref}" aria-label="Supprimer le commentaire ${j+1}">Supprimer</button>`}</div>
+    <textarea data-it="${d.id}" data-k="cm" data-c="${ref}" aria-label="Commentaire ${j+1} : ${esc(d.t)}" placeholder="Ex. : Aucune bouche d’extraction dans la cuisine.">${esc(c.t)}</textarea>
+    ${dfSel(d,ref)}
+    ${s.ph.length?`<span class="lab">Photos décrites :</span><div class="cmph">${s.ph.map((p,i)=>{const me=c.ph.includes(i),o=G.findIndex(x=>x.ph.includes(i)),n=nums[d.id+':'+i];
+      return `<label class="cmp${me?' sel':''}"><input type="checkbox" data-it="${d.id}" data-k="cmph" data-c="${ref}" data-i="${i}" ${me?'checked':''} aria-label="Photo ${n}${p.cap?', '+esc(p.cap):''}${o>=0&&!me?', déjà dans le commentaire '+(o+1):''}"><img src="${esc(p.src)}" alt=""${p.pic?' class="pic"':''}><span>Photo ${n}${o>=0&&!me?`<small>dans le n° ${o+1}</small>`:''}</span></label>`}).join('')}</div>`:''}</div>`}).join('')}
+    ${P?'':`<button type="button" class="btn" data-act="cmadd" data-it="${d.id}">${svg('plus')}Ajouter un commentaire</button>`}
+    ${orph.length?`<div class="hint warn">${N(orph)} sans commentaire.</div>`:''}</div>`}
+// Écrit le texte v du commentaire c ; rend le nouveau repère (une case vide devient un commentaire réel).
+function cmSet(id,c,v){const s=it(id);
+  if(c==='x'){if(!v.trim())return c;const P=cmVide.get(id)||[];cmVide.delete(id);
+    if(P.length){P.forEach(i=>s.ph[i].com=v);return 'p'+P.join('.')}
+    const L=s.note.trim()?s.note.replace(/\s+$/,'').split('\n'):[];L.push(v.replace(/\n/g,' '));s.note=L.join('\n');return 'n'+(L.length-1)}
+  if(c[0]==='p'){c.slice(1).split('.').forEach(i=>s.ph[+i].com=v);return c}
+  const L=s.note.split('\n');L[+c.slice(1)]=v.replace(/\n/g,' ');s.note=L.join('\n');return c}
+const cmTxt=(s,c)=>c[0]==='p'?s.ph[+c.slice(1).split('.')[0]].com||'':c[0]==='n'?s.note.split('\n')[+c.slice(1)]||'':'';
 // Liste à cocher des correctifs proposés (travCalc) : décocher retire la ligne du texte et l'empêche de revenir ; une ligne effacée à la main apparaît décochée.
 function trxHtml(v){const c=travCalc(v);if(!c)return '';const N=new Set(c.non);let n=0,k=0;
   const body=travaux(v).map(b=>`<div class="trxg"><b>${esc(b.title)}</b>${b.lines.map((l,i)=>{const t=l.trim();if(travEnt(l))return `<div class="trxe">${esc(t.replace(/^•\s*/,''))}</div>`;
@@ -5701,7 +5749,7 @@ function phBlock(id,s,nums,need,d){const mv=d||RR(cur).some(r=>r.phId===id);retu
        <div class="cap"><div class="tools"><b>Photo ${nums[id+':'+i]}</b>${/^z:/.test(id)&&i?`<button type="button" data-act="er-phup" data-it="${id}" data-i="${i}">Avancer</button>`:''}<button type="button" data-act="an-open" data-it="${id}" data-i="${i}">Annoter</button><button type="button" data-act="delph" data-it="${id}" data-i="${i}">Supprimer</button></div>
        ${mv?phDeplSel(id,i,nums[id+':'+i]):''}
        ${d?'<span class="lab">Légende</span>':''}<textarea data-it="${id}" data-k="cap" data-i="${i}" aria-label="Légende de la photo ${nums[id+':'+i]}" placeholder="${d?'Ex. : chambre 1, prise murale':'Légende : ce que montre la photo'}">${esc(p.cap)}</textarea>
-       ${d?`<span class="lab">Commentaire</span>${dfSel(d,i)}<textarea id="com_${id}_${i}" data-it="${id}" data-k="com" data-i="${i}" aria-label="Commentaire de la photo ${nums[id+':'+i]}" placeholder="Commentaire (facultatif)">${esc(p.com||'')}</textarea>`:''}</div></div>`).join('')}
+       </div></div>`).join('')}
       <div class="cams"><label class="btn cam">${svg('cam')}Prendre une photo<input type="file" accept="image/*" capture="environment" data-photo="${id}"></label>
       <label class="btn cam">${svg('plus')}Depuis la galerie<input type="file" accept="image/*" multiple data-photo="${id}"></label>
       ${pictoOk(cur)?`<select class="btn cam" data-picto="${id}" aria-label="Insérer un pictogramme d’absence"><option value="">Pictogramme…</option>${PICTOS.map(([k,t])=>`<option value="${k}">${esc(t)}</option>`).join('')}</select>`:''}</div></div></div>`}
@@ -6699,6 +6747,7 @@ document.addEventListener('input',e=>{
   if(el.dataset.f==='justifNon'){cur.f.justifNon=!el.checked;save();return}  // case cochée = phrase affichée (défaut des anciens dossiers)
   if(el.dataset.f&&!el.dataset.ft){cur.f[el.dataset.f]=el.value;save();if(/^mr/.test(el.dataset.f))memoMairie(cur);return}
   if(el.dataset.it&&el.dataset.k==='note'){it(el.dataset.it)[el.dataset.k]=el.value;save();cmMaj(el.dataset.it);if(el.nextElementSibling?.classList.contains('wc'))el.nextElementSibling.textContent=motsTxt(el.value)}
+  if(el.dataset.it&&el.dataset.k==='cm'){const c=cmSet(el.dataset.it,el.dataset.c,el.value);if(c!==el.dataset.c)el.closest('.cmc').querySelectorAll('[data-c]').forEach(x=>x.dataset.c=c);save();cmMaj(el.dataset.it);return}
   if(el.dataset.it&&(el.dataset.k==='cap'||el.dataset.k==='com')){it(el.dataset.it).ph[+el.dataset.i][el.dataset.k]=el.value;save();cmMaj(el.dataset.it)}
 });
 document.addEventListener('change',async e=>{
@@ -6759,10 +6808,15 @@ document.addEventListener('change',async e=>{
     if(k==='on'||k==='d'||k==='ras'){s[k]=el.checked;if(el.checked&&k!=='d')s[k==='on'?'ras':'on']=false;if(k==='on'&&s.on&&itemOf(el.dataset.it).dm)dmMaj(s);if(!s.on&&cur.cst)cur.cst=cur.cst.filter(c=>c.l!==el.dataset.it);save();return keep()}
     if(['dA','tA','twA','crep','tw'].includes(k)){if(k==='tw'){const i=+el.dataset.i;s.tw=(s.tw||[]).filter(x=>x!==i);if(el.checked)s.tw.push(i);s.tw.sort((a,b)=>a-b)}else s[k]=el.value.trim();
       dmMaj(s);save();return keep()}
-    // Commentaire pré-rédigé : inséré dans le commentaire du désordre ou de la photo (data-i), correctif lié au désordre.
-    if(k==='df'){const v=el.value;el.value='';if(v==='')return;const pi=el.dataset.i,o=pi===undefined?s:s.ph[+pi],ck=pi===undefined?'note':'com',ta=$(pi===undefined?'#note_'+el.dataset.it:`#com_${el.dataset.it}_${pi}`);
-      if(v!=='autre'){const d=itemOf(el.dataset.it),i=+v,t=d.df[i][0],x=o[ck]||'',oi=dfO(d,i);if(!s.df.includes(i))s.df.push(i);
-        o[ck]=(x.trim()?x.replace(/\s+$/,'')+'\n':'')+t+(/[.!?]$/.test(t)?'':'.');ta.value=o[ck];
+    // Photo cochée ou décochée dans un commentaire : elle quitte son ancien commentaire (cmLibere) et prend le texte de celui-ci.
+    if(k==='cmph'){const i=+el.dataset.i,c=el.dataset.c;
+      if(c==='x'){const P=(cmVide.get(el.dataset.it)||[]).filter(x=>x!==i);if(el.checked){cmLibere(s,i);P.push(i)}cmVide.set(el.dataset.it,P)}
+      else{const T=cmTxt(s,c);cmLibere(s,i);if(el.checked){s.ph[i].com=T;if(c[0]==='n'){const L=s.note.split('\n');L.splice(+c.slice(1),1);s.note=L.join('\n')}}}
+      save();return keep()}
+    // Commentaire pré-rédigé : inséré dans le commentaire du désordre ou dans le commentaire c (case Commentaires), correctif lié au désordre.
+    if(k==='df'){const v=el.value;el.value='';if(v==='')return;const c=el.dataset.c,ta=c?el.closest('.cmc').querySelector('textarea'):$('#note_'+el.dataset.it);
+      if(v!=='autre'){const d=itemOf(el.dataset.it),i=+v,t=d.df[i][0],x=ta.value,oi=dfO(d,i);if(!s.df.includes(i))s.df.push(i);
+        ta.value=(x.trim()?x.replace(/\s+$/,'')+(c?' ':'\n'):'')+t+(/[.!?]$/.test(t)?'':'.');if(c){const n=cmSet(el.dataset.it,c,ta.value);if(n!==c)el.closest('.cmc').querySelectorAll('[data-c]').forEach(x=>x.dataset.c=n)}else s.note=ta.value;
         // Commentaire relié à un sous-constat : la case du sous-constat est cochée.
         if(oi>=0&&!s.o.includes(oi)){s.o.push(oi);s.o.sort((a,b)=>a-b);const c=document.querySelector(`input[data-it="${el.dataset.it}"][data-k="o"][data-i="${oi}"]`);if(c)c.checked=true}
         save();cmMaj(el.dataset.it)}
@@ -6773,13 +6827,10 @@ document.addEventListener('change',async e=>{
   if(el.dataset.purge){el.checked?purgeSel.add(el.dataset.purge):purgeSel.delete(el.dataset.purge);return keep()}
   if(el.dataset.picto){const k=el.value,id=el.dataset.picto;el.value='';const t=PICTOS.find(x=>x[0]===k);if(!t)return;
     const s=it(id),vide=!s.ph.length,d=itemOf(id);s.ph.push({src:PICTO_IMG[k],w:320,h:320,cap:t[1],pic:k});
-    if(vide&&d&&!d.dm&&s.note.trim()){s.ph[0].com=s.note;s.note=''}
     await save(true);keep();toast('Pictogramme ajouté : '+t[1]);return}
   if(el.dataset.photo){
     const s=it(el.dataset.photo),files=[...el.files],vide=!s.ph.length,d=itemOf(el.dataset.photo);el.value='';
     for(const f of files){if(s.ph.length>=ergoMaxPh(el.dataset.photo)){toast(ergoMaxPh(el.dataset.photo)+' images au plus pour cette zone');break}try{s.ph.push(await shrink(f))}catch(err){toast('Photo non ajoutée : '+err.message)}}
-    // Première photo d'un désordre : son commentaire devient celui de la photo 1.
-    if(vide&&s.ph.length&&d&&!d.dm&&s.note.trim()){s.ph[0].com=s.note;s.note=''}
     await save(true);keep();toast(files.length>1?files.length+' photos ajoutées':'Photo ajoutée');
   }
 });
@@ -6887,9 +6938,13 @@ document.addEventListener('click',async e=>{
   if(a==='dellgt'){if(!armed(b,'Confirmer la suppression'))return;const id=b.dataset.g;cur.g=cur.g.filter(g=>g.id!==id);
     for(const k of Object.keys(cur.f))if(k.startsWith(id+'_'))delete cur.f[k];for(const k of Object.keys(cur.it))if(k.startsWith(id+':'))delete cur.it[k];save();return keep()}
   if(a==='markdone'){cur.done[b.dataset.r]=!cur.done[b.dataset.r];save();return render()}
-  if(a==='delph'){if(!armed(b,'Confirmer'))return;const s=it(b.dataset.it),[p]=s.ph.splice(+b.dataset.i,1),d=itemOf(b.dataset.it);
-    // Dernière photo d'un désordre supprimée : son commentaire revient dans celui du désordre.
-    if(!s.ph.length&&d&&!d.dm&&p.com?.trim())s.note=[s.note.trim(),p.com.trim()].filter(Boolean).join('\n');save();return keep()}
+  if(a==='delph'){if(!armed(b,'Confirmer'))return;const s=it(b.dataset.it),i=+b.dataset.i,d=itemOf(b.dataset.it);
+    // Photo d'un désordre supprimée : si elle était seule à porter son commentaire, il reste comme commentaire sans photo.
+    if(d&&!d.dm)cmLibere(s,i);s.ph.splice(i,1);cmVide.delete(b.dataset.it);save();return keep()}
+  if(a==='cmadd'){cmVide.set(b.dataset.it,[]);keep();$(`textarea[data-it="${b.dataset.it}"][data-c="x"]`)?.focus();return}
+  if(a==='cmdel'){if(!armed(b,'Confirmer'))return;const s=it(b.dataset.it),c=b.dataset.c;
+    if(c[0]==='p')c.slice(1).split('.').forEach(i=>s.ph[+i].com='');else{const L=s.note.split('\n');L.splice(+c.slice(1),1);s.note=L.join('\n')}
+    save();return keep()}
   if(a==='dmregen'){const s=it(b.dataset.it);s.note=s.auto=dmTexte(cur,s);save();return keep()}
   if(a==='deldf'){const s=it(b.dataset.it);s.df=s.df.filter(i=>i!==+b.dataset.i);save();return keep()}
   if(a==='clrpsig'){delete P.sig;saveP();return render()}
@@ -7438,8 +7493,10 @@ async function exportPdf(v,envoi){
       if(d.norm&&s.on){const m=normeCAF(f.lNbOcc);if(m)c3.push(tx(`Norme CAF pour ${f.lNbOcc} occupant(s) : ${m} m² minimum. Superficie : ${f.lSurf||'non renseignée'} m².`))}
       if(c3.length)c3.push(gap(1));
       if(d.pres){const t=presTexte(v,s);if(t)c3.push(tx(t))}
-      c3.push(rt([['(3) '],[s.on?s.note:'',1]],{c:RED}));
-      if(s.on)s.ph.forEach((p,i)=>{c3.push(gap(1),img(p.src,p.w,p.h,{maxH:62}),rt([[`Photo ${nums[d.id+':'+i]}${p.cap?' : ':''}`],[p.cap,1]],{sz:8,c:MUT}));if(p.com?.trim())c3.push(rt([[p.com.trim(),1]],{c:RED}))});
+      const G=s.on&&!d.dm?cmListe(s):[];
+      if(!G.length)c3.push(rt([['(3) '],[s.on?s.note:'',1]],{c:RED}));
+      G.forEach((c,j)=>c3.push(rt([[j?'':'(3) '],[c.t.trim(),1],[c.ph.length?' '+phNumTxt(c.ph.map(i=>nums[d.id+':'+i])):'']],{c:RED})));
+      if(s.on)s.ph.forEach((p,i)=>{c3.push(gap(1),img(p.src,p.w,p.h,{maxH:62}),rt([[`Photo ${nums[d.id+':'+i]}${p.cap?' : ':''}`],[p.cap,1]],{sz:8,c:MUT}));if(d.dm&&p.com?.trim())c3.push(rt([[p.com.trim(),1]],{c:RED}))});
       row([s.on?{items:c1,fill:ROSE}:c1,[tx(d.ref||'',{sz:7.5,c:MUT}),...(d.rsd?[gap(1),tx(d.rsd,{sz:7.5,c:MUT})]:[])],c3,d.d?{items:[cb(s.on&&s.d,'',{cc:RED})],va:'middle'}:[]],IW,{keep:70});
     }
     if(r.id==='r4')row([[tx('Installation de détecteur de fumée :',{b:1}),cbs(yn(f.detect))],[tx('CCH art. R.142-2',{sz:7.5,c:MUT})],[rt([['Nombre de détecteur de fumée : '],[f.detectNb,1]])],[]],IW);
