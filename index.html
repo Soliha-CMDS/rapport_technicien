@@ -1675,6 +1675,7 @@ const ADMIN=[
  ['dateEntree',"Date d'entrée dans les lieux",'d'],
  ['h','Propriétaire / gestionnaire'],
  ['bailType','Qualité','c',['Propriétaire(s)','Gestionnaire(s)']],
+ ['pAg','Nom de l’agence','t',0,'Avec une agence, la civilité, le nom et le prénom ne sont pas obligatoires.',v=>gestDec(v)],
  ['pCiv','Civilité','r',['Monsieur','Madame','Madame, Monsieur']],['pNom','Nom','t'],['pPrenom','Prénom','t'],
  ['pAdr','Adresse','t'],['pCp','Code postal','t'],['pVille','Ville','t'],['pTel','Téléphone','tel'],['pMail','E-mail','email'],
  ['bailCoord','Coordonnées saisies dans une version précédente','ta',0,0,v=>!!v.f.bailCoord],
@@ -2254,14 +2255,17 @@ const ADM=v=>isDeg(v)?ADMIN_DEG:isPdl(v)?ADMIN_PDL:ADMIN;
 
 // Cases obligatoires avant le PDF (informations administratives et rubrique 1), choisies par l'utilisateur le 14/11/2026.
 // Règle : [clés, condition] ; plusieurs clés = au moins une des cases remplie. Sans condition, la règle s'applique toujours.
+// Décence : bailleur représenté par une agence (case « Gestionnaire(s) » cochée et nom de l'agence saisi).
+const gestDec=v=>(v.f.bailType||[]).includes('Gestionnaire(s)'),agDec=v=>gestDec(v)&&filled(v.f.pAg)?String(v.f.pAg).trim():'';
+console.assert(agDec({f:{bailType:['Gestionnaire(s)'],pAg:' Agence Test '}})==='Agence Test'&&!agDec({f:{bailType:['Propriétaire(s)'],pAg:'Agence Test'}}),'ASSERT FAIL agDec');
 const coll=v=>(v.f.lType||[]).includes('Collectif'),cvOn=v=>v.f.typeVis==='Contre-visite',agence=v=>!rien(v.f.mAg);
 const OB=(...k)=>k.map(x=>[[x]]);
 const OBLIG_DEC=[...OB('dem','dateDem','dateVis','heureVis','typeVis'),[['alloc'],v=>v.f.dem==='CAF'],
-  ...OB('civ','nom','prenom','loyer','aide','adresse','cp','ville','telPort','mail','dateEntree','bailType','pCiv','pNom','pPrenom','pAdr','pCp','pVille','pTel','pMail','mrCiv','mrVille','mrAdr','mrCp','mrMail',
+  ...OB('civ','nom','prenom','loyer','aide','adresse','cp','ville','telPort','mail','dateEntree','bailType'),...['pCiv','pNom','pPrenom'].map(k=>[[k],v=>!agDec(v)]),...OB('pAdr','pCp','pVille','pTel','pMail','mrCiv','mrVille','mrAdr','mrCp','mrMail',
    'lType'),[['lNbLog'],coll],...OB('lConstr','lAv49','lSurf','lP9','lNbPP','lNbCh','lNbSdb','lNbCuis','lNbWc','lAnim','lBail','lEdl','lNbOcc','lAdultes','lPresents')];
 const OBLIG_PDL=[...OB('commune','typeVis','refDos','dateDepot','dateDem','dateVis','dateRap'),
   [['pSoc','pNom']],[['pSoc','pPrenom']],[['pCiv'],v=>filled(v.f.pNom)],...OB('pAdr','pCp','pVille'),[['pTelF','pTelP']],[['pMail']],
-  ...['mNom','mPrenom','mAdr','mCp','mVille','mMail'].map(k=>[[k],agence]),[['mTelF','mTelP'],agence],
+  ...['mAdr','mCp','mVille','mMail'].map(k=>[[k],agence]),[['mTelF','mTelP'],agence],
   ...OB('adresse','cp','ville','occ'),...['cvDateDem','cvDateVis','cvDateRap','lPresentsCv'].map(k=>[[k],cvOn]),
   ...OB('lType'),[['lNbLog'],coll],...OB('lAv49','lSurf','lP9','lNbPP','lNbCh','lNbSdb','lNbCuis','lNbWc','lPresents')];
 // Décence et permis de louer seulement (la dégradation partage certaines clés).
@@ -2279,8 +2283,11 @@ function obligManq(v){if(!obligR(v).length)return [];const A=ADM(v),R1=RR(v)[0].
   const P=x=>obligManq({type:'pdl',f:x}).map(y=>y.t),a=P({});
   console.assert(a.includes('Propriétaire – Société ou Propriétaire – Nom')&&a.includes('Propriétaire – Tél. fixe ou Propriétaire – Tél. portable')&&!a.some(t=>t.startsWith('Mandataire'))&&!a.includes('Propriétaire – Civilité')&&!a.some(t=>t.includes('contre-visite')),'ASSERT FAIL obligManq PDL vide');
   const b=P({pSoc:'SCI X',pTelP:'06',mAg:'Agence',typeVis:'Contre-visite'});
-  console.assert(!b.some(t=>t.startsWith('Propriétaire – Société'))&&!b.some(t=>t.includes('Tél.')&&t.startsWith('Propriétaire'))&&b.includes('Mandataire – Nom du référent')&&b.includes('Mandataire – Tél. fixe ou Mandataire – Tél. portable')
+  console.assert(!b.some(t=>t.startsWith('Propriétaire – Société'))&&!b.some(t=>t.includes('Tél.')&&t.startsWith('Propriétaire'))&&!b.some(t=>t.includes('référent'))&&b.includes('Mandataire – Tél. fixe ou Mandataire – Tél. portable')
     &&b.includes('Contre-visite – Date de la contre-visite')&&b.includes('Personnes présentes lors de la contre-visite (nom, prénom, qualité)'),'ASSERT FAIL obligManq PDL société, agence, contre-visite');
+  const d=x=>obligManq({f:{bailType:['Gestionnaire(s)'],...x}}).map(y=>y.t);
+  console.assert(!d({pAg:'Agence Test'}).some(t=>/– (Nom|Prénom|Civilité)$/.test(t)&&t.startsWith('Propriétaire'))&&d({}).includes('Propriétaire / gestionnaire – Nom')
+    &&obligManq({f:{pAg:'Agence Test'}}).some(y=>y.t==='Propriétaire / gestionnaire – Nom'),'ASSERT FAIL obligManq décence agence');
   console.assert(P({pNom:'DURAND'}).includes('Propriétaire – Civilité')&&!P({pNom:'DURAND',pPrenom:'Paul'}).some(t=>t.startsWith('Propriétaire – Société')),'ASSERT FAIL obligManq PDL nom');
   // Toutes les clés des règles existent dans les champs de la visite (pas de faute de frappe).
   for(const[v,O]of[[{f:{}},OBLIG_DEC],[{type:'pdl',f:{}},OBLIG_PDL]]){const K=[...ADM(v),...RR(v)[0].fields,...R_PDL[0].fields].map(f=>f[0]);console.assert(O.every(([k])=>k.every(x=>K.includes(x))),'ASSERT FAIL obligations : clé inconnue')}})();
@@ -3272,10 +3279,12 @@ console.assert(LEXIQUE_DEG.length===9&&LEXIQUE_DEG[2][1].includes('Moins de 0,35
 // Bloc « personne » de chaque type de dossier : champ du carnet -> champ du dossier (« loc.proprio.nom » = v.loc.proprio.nom, sinon v.f[clé]).
 // m(v,ecrire) : à l'écriture, un propriétaire occupant (dégradation) ne reçoit que son nom, pour ne pas écraser l'adresse du logement.
 const CB_CAT={prop:'Propriétaire',mand:'Mandataire ou agence'};
+// Décence : la case « Gestionnaire(s) » cochée, la personne est un mandataire (avec le nom de l'agence).
 const CBLOCS=[
- {k:'pdec',cat:'prop',ok:v=>!isPdl(v)&&!isDeg(v)&&!isLoc(v),m:()=>({civ:'pCiv',nom:'pNom',prenom:'pPrenom',adr:'pAdr',cp:'pCp',ville:'pVille',telP:'pTel',mail:'pMail'})},
+ {k:'pdec',cat:'prop',ok:v=>!isPdl(v)&&!isDeg(v)&&!isLoc(v)&&!gestDec(v),m:()=>({civ:'pCiv',nom:'pNom',prenom:'pPrenom',adr:'pAdr',cp:'pCp',ville:'pVille',telP:'pTel',mail:'pMail'})},
  {k:'ppdl',cat:'prop',ok:isPdl,m:()=>({soc:'pSoc',civ:'pCiv',nom:'pNom',prenom:'pPrenom',adr:'pAdr',cp:'pCp',ville:'pVille',telF:'pTelF',telP:'pTelP',mail:'pMail'})},
  {k:'mpdl',cat:'mand',ok:isPdl,m:()=>({soc:'mAg',nom:'mNom',prenom:'mPrenom',adr:'mAdr',cp:'mCp',ville:'mVille',telF:'mTelF',telP:'mTelP',mail:'mMail'})},
+ {k:'mdec',cat:'mand',ok:v=>!isPdl(v)&&!isDeg(v)&&!isLoc(v)&&gestDec(v),m:()=>({soc:'pAg',civ:'pCiv',nom:'pNom',prenom:'pPrenom',adr:'pAdr',cp:'pCp',ville:'pVille',telP:'pTel',mail:'pMail'})},
  {k:'pdeg',cat:'prop',ok:isDeg,m:(v,w)=>v.f.pStat==='Propriétaire bailleur'?{nom:'pNom',adr:'pAdr',cp:'pCp',ville:'pVille'}:w?{nom:'pNom'}:{nom:'pNom',adr:'adresse',cp:'cp',ville:'ville'}},
  {k:'ploc',cat:'prop',ok:isLoc,m:()=>({soc:'loc.proprio.sci',nom:'loc.proprio.nom',prenom:'loc.proprio.prenoms',adr:'loc.proprio.adresse',cp:'loc.proprio.cp',ville:'loc.proprio.ville',telP:'loc.proprio.tel',mail:'loc.proprio.email'})}];
 const cbGet=(v,p)=>p.startsWith('loc.')?p.slice(4).split('.').reduce((o,k)=>o?.[k],v.loc):v.f[p];
@@ -3290,11 +3299,13 @@ function cbRead(v,b){const c={cat:b.cat};for(const [k,p] of Object.entries(b.m(v
 function cbFill(v,b,c){const m=b.m(v,1);for(const [k,p] of Object.entries(m))cbSet(v,p,(k==='nom'&&!m.prenom&&!m.soc?cbNom(c):k==='telP'&&!m.telF?c.telP||c.telF:c[k])||'')}
 (()=>{const pdl={type:'pdl',f:{pSoc:'SCI Les Tilleuls',pNom:'Martin',pPrenom:'Claire',pAdr:'8 rue des Lilas',pCp:'79000',pVille:'Niort',pTelF:'05 00',pMail:'c@x.fr'}};
   const c=cbRead(pdl,CBLOCS[1]),loc={type:'loc',loc:{proprio:{}}},deg={type:'deg',f:{pStat:'Propriétaire occupant',adresse:'4 rue X',cp:'79100',ville:'Thouars'}};
-  cbFill(loc,CBLOCS[4],c);cbFill(deg,CBLOCS[3],c);
+  cbFill(loc,CBLOCS[5],c);cbFill(deg,CBLOCS[4],c);
   console.assert(loc.loc.proprio.sci==='SCI Les Tilleuls'&&loc.loc.proprio.prenoms==='Claire'&&loc.loc.proprio.tel==='05 00'&&loc.loc.proprio.cp==='79000','carnet pdl -> loc',loc.loc.proprio);
-  console.assert(deg.f.pNom==='SCI Les Tilleuls (Martin Claire)'&&deg.f.adresse==='4 rue X'&&cbRead(deg,CBLOCS[3]).adr==='4 rue X','carnet -> dégradation occupant',deg.f);
+  console.assert(deg.f.pNom==='SCI Les Tilleuls (Martin Claire)'&&deg.f.adresse==='4 rue X'&&cbRead(deg,CBLOCS[4]).adr==='4 rue X','carnet -> dégradation occupant',deg.f);
   console.assert(cbKey(c)===cbKey({cat:'prop',soc:'sci les tilleuls',cp:'79000'})&&cbKey(c)!==cbKey({...c,cat:'mand'}),'carnet clé');
-  console.assert(CBLOCS.filter(b=>b.ok(pdl)).length===2&&CBLOCS.filter(b=>b.ok({f:{}})).map(b=>b.k).join()==='pdec','carnet blocs');})();
+  const g={f:{bailType:['Propriétaire(s)','Gestionnaire(s)'],pAg:'Agence Test',pAdr:'1 rue B'}};
+  console.assert(CBLOCS.filter(b=>b.ok(pdl)).length===2&&CBLOCS.filter(b=>b.ok({f:{}})).map(b=>b.k).join()==='pdec'&&CBLOCS.filter(b=>b.ok(g)).map(b=>b.k).join()==='mdec'
+    &&cbRead(g,CBLOCS[3]).soc==='Agence Test','carnet blocs');})();
 
 /* ---------- Codes postaux et communes (79 et 17) ---------- */
 // CP_COM (cp.js, généré par build.py) : {CP: [[commune, INSEE]]}. Index inverse : commune normalisée -> codes postaux.
@@ -5426,7 +5437,7 @@ queueMicrotask(()=>{const v={f:{pNom:'',dateVis:''},sui:suiMigre({et:6,docs:{dp:
 
 
 // Version : date de construction, écrite par build.py.
-const APP_VER='2026.12.04-1204';
+const APP_VER='2026.12.10-1225';
 const IC={
  admin:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.8 16c.6-1.6 1.8-2.4 3.2-2.4s2.6.8 3.2 2.4M14 10h4M14 13.5h3"/>',
  logement:'<path d="M3 11l9-7 9 7"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-5h4v5"/>',
@@ -7212,8 +7223,8 @@ function lettres(v){
   const objet='Information concernant une visite de vérification de la décence de votre logement',pre=preNum(v);
   return [
    {k:'proprietaire',titre:'Courrier au propriétaire',file:pre+'Courrier_Proprietaire',mail:f.pMail,civ:cv(f.pCiv),objet,
-    dest:[qui(f.pCiv,f.pNom,f.pPrenom),f.pAdr,[f.pCp,f.pVille].filter(Boolean).join(' ')],
-    manque:[...base,!f.pNom&&'nom du propriétaire',!f.pAdr&&'adresse du propriétaire'].filter(Boolean),
+    dest:[agDec(v),qui(f.pCiv,f.pNom,f.pPrenom),f.pAdr,[f.pCp,f.pVille].filter(Boolean).join(' ')],
+    manque:[...base,!f.pNom&&!agDec(v)&&'nom du propriétaire',!f.pAdr&&'adresse du propriétaire'].filter(Boolean),
     paras:[pour,`Nous vous informons que nous avons été missionnés pour réaliser un diagnostic de décence concernant le logement occupé par ${qui(f.civ,f.nom,f.prenom)||'…'} au ${ou}.`,
      'Dans ce cadre, une visite du logement doit être réalisée. Vous êtes invité à y assister si vous le souhaitez ou à vous y faire représenter.',
      `Cette visite est programmée ${quand}.`,
@@ -7444,7 +7455,7 @@ async function exportPdf(v,envoi){
         rt([['Adresse : '],[f.adresse,1],['     Code postal : '],[f.cp,1],['     Ville : '],[f.ville,1]]),
         rt([['Tél fixe : '],[f.telFixe,1],['     Tél portable : '],[f.telPort,1],['     Mail : '],[f.mail,1]])]],LW);
   const bt=f.bailType||[];
-  row([LB([cb(bt.includes('Propriétaire(s)'),'Propriétaire(s)',{b:1,c:ACC}),gap(1),cb(bt.includes('Gestionnaire(s)'),'Gestionnaire(s)',{b:1,c:ACC})]),[rt([['Nom, prénom : '],[qui(f.pCiv,f.pNom,f.pPrenom),1],['     Adresse : '],[[f.pAdr,[f.pCp,f.pVille].filter(Boolean).join(' ')].filter(Boolean).join(', '),1]]),rt([['Tél : '],[f.pTel,1],['     Mail : '],[f.pMail,1]]),...(f.bailCoord?[tx(f.bailCoord,{b:1})]:[])]],LW);
+  row([LB([cb(bt.includes('Propriétaire(s)'),'Propriétaire(s)',{b:1,c:ACC}),gap(1),cb(bt.includes('Gestionnaire(s)'),'Gestionnaire(s)',{b:1,c:ACC})]),[rt([...(ag=>ag?[['Agence : '],[ag,1],...(q=>q?[['     Nom, prénom : '],[q,1]]:[])(qui(f.pCiv,f.pNom,f.pPrenom))]:[['Nom, prénom : '],[qui(f.pCiv,f.pNom,f.pPrenom),1]])(agDec(v)),['     Adresse : '],[[f.pAdr,[f.pCp,f.pVille].filter(Boolean).join(' ')].filter(Boolean).join(', '),1]]),rt([['Tél : '],[f.pTel,1],['     Mail : '],[f.pMail,1]]),...(f.bailCoord?[tx(f.bailCoord,{b:1})]:[])]],LW);
   row([LB('Type de visite'),[cb(f.typeVis==='Visite initiale','VISITE INITIALE'),gap(1),cb(f.typeVis==='Visite de contrôle','VISITE DE CONTRÔLE')]],LW);
   y+=4;
   row([HD('RÉSUMÉ DES DÉSORDRES RELEVÉS',{sz:8.5}),
