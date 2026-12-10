@@ -1641,11 +1641,14 @@ const CP_COM={"17000":[["La Rochelle","17300"]],"17100":[["Bussac-sur-Charente",
 
 const ADIL="ADIL au 05.49.28.08.08";
 const COM={
- 'CAF':{lettre:'la CAF des Deux-Sèvres',label:'CAF des Deux-Sèvres',logo:L_CAF,foot:'CAF des Deux-Sèvres'},
- 'DDT 79':{lettre:'la Direction Départementale des Territoires des Deux-Sèvres',label:'DDT 79',logo:L_DDT,foot:'DDT 79'},
- 'Mairie':{lettre:'la Ville de Saint-Maixent-l’École',label:'Mairie',logo:L_SME,foot:'Mairie de Saint-Maixent-l’École'},
- 'Collectivité':{lettre:'l’Agglomération du Bocage Bressuirais',label:'Collectivité',logo:L_AGG,foot:'Agglo Bocage Bressuirais'}
+ 'CAF':{lettre:'la CAF des Deux-Sèvres',label:'CAF des Deux-Sèvres',nom:'CAF des Deux-Sèvres',logo:L_CAF,foot:'CAF des Deux-Sèvres'},
+ 'DDT 79':{lettre:'la Direction Départementale des Territoires des Deux-Sèvres',label:'DDT 79',nom:'Direction Départementale des Territoires des Deux-Sèvres',logo:L_DDT,foot:'DDT 79'},
+ 'Mairie':{lettre:'la Ville de Saint-Maixent-l’École',label:'Mairie',nom:'Mairie de Saint-Maixent-l’École',logo:L_SME,foot:'Mairie de Saint-Maixent-l’École'},
+ 'Collectivité':{lettre:'l’Agglomération du Bocage Bressuirais',label:'Collectivité',nom:'Agglomération du Bocage Bressuirais',logo:L_AGG,foot:'Agglo Bocage Bressuirais'}
 };
+// Rapport de décence, ligne « Demandeur » : seul le nom du commanditaire choisi (comDem).
+const comDem=f=>COM[f.dem]?.nom||'';
+console.assert(Object.values(COM).every(c=>c.nom)&&comDem({dem:'DDT 79'})==='Direction Départementale des Territoires des Deux-Sèvres'&&comDem({})==='','ASSERT FAIL comDem');
 
 const YN=['Oui','Non'];
 const isCAF=v=>v.f.dem==='CAF';
@@ -5437,7 +5440,7 @@ queueMicrotask(()=>{const v={f:{pNom:'',dateVis:''},sui:suiMigre({et:6,docs:{dp:
 
 
 // Version : date de construction, écrite par build.py.
-const APP_VER='2026.12.10-1225';
+const APP_VER='2026.12.10-1411';
 const IC={
  admin:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.8 16c.6-1.6 1.8-2.4 3.2-2.4s2.6.8 3.2 2.4M14 10h4M14 13.5h3"/>',
  logement:'<path d="M3 11l9-7 9 7"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-5h4v5"/>',
@@ -7448,7 +7451,7 @@ async function exportPdf(v,envoi){
   y+=4;
   /* --- informations administratives --- */
   const LW=[38,148];
-  row([LB('Demandeur'),[cbs(Object.keys(COM).map(k=>[f.dem===k,COM[k].label]))]],LW);
+  row([LB('Demandeur'),[tx(comDem(f),{b:1})]],LW);
   row([LB('Référence dossier'),[rt([['N° allocataire : '],[f.alloc,1],['          Référence dossier : '],[f.refDos,1]])]],LW);
   row([LB(['Occupant-Adresse',gap(2),tx("Date d'entrée dans les lieux :",{sz:7.5,c:MUT}),tx(frDate(f.dateEntree),{b:1})],{va:'top'}),
        [rt([['Nom : '],[f.nom,1],['     Prénom : '],[f.prenom,1],['     Loyer : '],[f.loyer?f.loyer+' €':'',1],['     Aide : '],[f.aide?f.aide+' €':'',1]]),
